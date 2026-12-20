@@ -80,6 +80,18 @@ jobs:
           npx cap copy android
           npx cap sync android
 
+      - name: Generate Android app icon
+        run: |
+          set -e
+          test -f icon.png
+          mkdir -p assets
+          if python3 -c "import PIL" 2>/dev/null; then
+            python3 -c "from PIL import Image; im = Image.open('icon.png').convert('RGBA').resize((1024, 1024)); im.save('assets/icon.png')"
+          else
+            cp icon.png assets/icon.png
+          fi
+          npx --yes @capacitor/assets@latest generate --android --iconBackgroundColor '#0d2b22' --iconBackgroundColorDark '#0d2b22'
+
       - name: Build Android APK with Gradle
         run: |
           set -e
