@@ -1,0 +1,96 @@
+name: Build Still Life APK
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify game.zip in root
+        run: |
+          set -e
+          ls -la
+          test -f game.zip
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Extract and prepare web bundle
+        run: |
+          set -e
+          rm -rf extracted www
+          mkdir -p extracted www
+          unzip -q game.zip -d extracted
+
+          if [ -f "extracted/package.json" ] && grep -q '"build"' extracted/package.json; then
+            (cd extracted && npm ci || npm install && npm run build)
+            if [ -f "extracted/dist/index.html" ]; then
+              cp -r extracted/dist/* www/
+            elif [ -f "extracted/build/index.html" ]; then
+              cp -r extracted/build/* www/
+            fi
+          fi
+
+          if [ ! -f "www/index.html" ]; then
+            INDEX_FILE=$(find extracted -maxdepth 3 -name "index.html" | head -n 1 || true)
+            test -n "$INDEX_FILE"
+            cp -r "$(dirname "$INDEX_FILE")"/* www/
+          fi
+
+          sed -i 's|src="/|src="./|g; s|href="/|href="./|g' www/index.html || true
+          ls -la www/
+          test -f www/index.html
+
+      - name: Setup Capacitor 6 and Android project
+        run: |
+          set -e
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+
+          cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.zimdi8.stilllife",
+            "appName": "Still Life",
+            "webDir": "www",
+            "server": {
+              "androidScheme": "https"
+            }
+          }
+          EOF
+
+          npx cap add android
+          npx cap copy android
+          npx cap sync android
+
+      - name: Build Android APK with Gradle
+        run: |
+          set -e
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Still-Life-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
